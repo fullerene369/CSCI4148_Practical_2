@@ -58,12 +58,43 @@ I've not supplied a data dictionary with this dataset. This is a VERY common sit
 
 **Q1a (2 marks):** Based on the `glimpse()` output create a simple data dictionary (variable name with a 1-2 sentence explanation of the variable).
 
+| Variable | Explanation |
+|---|---|
+| `note_id` | Unique ID for each medical note. |
+| `description` | Short summary or chief complaint of the note. |
+| `medical_specialty` | Medical specialty category (Radiology, Orthopedics). |
+| `sample_name` | Name of the sample report. |
+| `transcription` | Full medical transcription text; the main field for analysis. |
+| `keywords` | Keywords related to the note. |
+
 **Q1b (2 marks):** What sort of information are you missing about how this dataset was created that could be important to your analyses?
+
+Important missing information includes how the notes are collected and who cllects them, if they are real or just examples, how medical_specialty and keywords were assigned.
+
+it is important because bias,inconsistent labels,or duplicates could affect TF-IDF and LDA results.
 
 **Q1c (2 marks):** How many distinct medical specialties are represented?  What are the most common 5? Create a ggplot bar graph showing how many transcripts come from each specialty.  
 
+There are 40 distinct medical specialties represented. The five most common specialties are Surgery, Consult - History and Phy., Cardiovascular / Pulmonary, Orthopedic, and Radiology.
+
 ```{r specialty-bar}
-#dplyr and ggplot code to count how many medical specialties are represented in the dataset and create a bar graph of them
+specialty_counts <- raw_data |>
+  count(medical_specialty, sort = TRUE)
+
+n_distinct(raw_data$medical_specialty)
+
+specialty_counts |>
+  slice_head(n = 5)
+
+specialty_counts |>
+  mutate(medical_specialty = fct_reorder(medical_specialty, n)) |>
+  ggplot(aes(x = n, y = medical_specialty)) +
+  geom_col(fill = "steelblue") +
+  labs(
+    title = "Number of transcripts by medical specialty",
+    x = "Number of transcripts",
+    y = "Medical specialty"
+  )
 ```
 
 To make patterns slightly easier to interpret for the sake of learning, we will simplify our dataset down to just transcripts from three specialties that have relatively distinct clinical vocabularies: neurological medicine, musculoskeletal/orthopaedic, and diagnostic imaging. In real analyses this is something you would have to infer from the data as part of your exploratory data analysis.
@@ -165,6 +196,30 @@ Regex builders like [this website](https://spannbaueradam.shinyapps.io/r_regex_t
 ```{r q2}
 # Your code here
 
+temp_pattern <- regex(
+  "(\\b\\d{2,3}\\.?\\d*\\s*(°?\\s*[CF]|degrees?\\s*[CF])\\b)|\\btemperature\\s*(of|is|was|:)\\s*\\d{2,3}\\.?\\d*|\\bafebrile\\b",
+  ignore_case = TRUE
+)
+
+filtered_data |>
+  mutate(has_temp = str_detect(transcription, temp_pattern)) |>
+  count(medical_specialty, has_temp) |>
+  pivot_wider(
+    names_from = has_temp,
+    values_from = n,
+    names_prefix = "temp_",
+    values_fill = 0
+  )
+
+
+
+
+
+
+
+
+
+
 ```
 
 ---
@@ -192,7 +247,32 @@ glimpse(tokenised_data)
 
 **Q3 (2 marks):** How many stop words are in the `stop_words` list, how many different `lexicon` are included, and which `lexicon` contains the most stop words? Answer these questions using code below and create a bargraph of the number of unique stop words per lexicon.
 
+The stop_words dataset contains 1149 stop words from 3 lexicons: SMART, snowball, and onix. 
+
+The lexicon with the most stop words is SMART.
+
 ```{r stop-word-lexicons}
+
+stop_words |>
+  summarise(
+    n_stop_words = n_distinct(word),
+    n_lexicons = n_distinct(lexicon)
+  )
+
+stop_words |>
+  count(lexicon, name = "n_stop_words") |>
+  arrange(desc(n_stop_words))
+
+stop_words |>
+  count(lexicon, name = "n_stop_words") |>
+  ggplot(aes(x = reorder(lexicon, n_stop_words), y = n_stop_words)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    title = "Number of stop words per lexicon",
+    x = "Lexicon",
+    y = "Number of stop words"
+  )
 ```
 
 **Q4 (2 marks):** How many *unique* unigrams (distinct words) are there in total across all the
@@ -200,19 +280,22 @@ cleaned and tokenised transcriptions for each specialty? Which specialty has the
 vocabulary and which the smallest? Complete the code below, then provide a
 1-2 sentence interpretation of the output. 
 
+Orthopedic had the largest total vocabulary,Radiology had the smallest.
+
+this suggests that Radiology notes use a more restricted or formulaic vocabulary,while Neurology and Orthopedic notes contain more varied language
+
 ```{r q4}
 ## Uncomment and complete this pipeline-fill in the blank inside n_distinct()
-#tokenised_data |>
-#  group_by(medical_specialty) |>
-#  summarise(unique_words = n_distinct(___))
+tokenised_data |>
+  group_by(medical_specialty) |>
+  summarise(unique_words = n_distinct(word))
 
 ## Now calculate the mean number of unique unigrams per NOTE for each specialty
-#  tokenised_data |>
-#    group_by(medical_specialty, note_id) |>
-#    summarise(unique_words = n_distinct(word), .groups = "drop") |>
-#    group_by(medical_specialty) |>
-#    summarise(mean_unique_words = ___ )
-
+tokenised_data |>
+  group_by(medical_specialty, note_id) |>
+  summarise(unique_words = n_distinct(word), .groups = "drop") |>
+  group_by(medical_specialty) |>
+  summarise(mean_unique_words = mean(unique_words))
 ```
 
 ### Bigrams
@@ -241,7 +324,15 @@ bigrams |>
 
 **Q5 (1 mark):** What is the most common bigram in each specialty?
 
+
+
 ```{r bigram_totals}
+bigrams |>
+  count(medical_specialty, bigram, sort = TRUE) |>
+  slice_max(n, n = 1, by = medical_specialty, with_ties = FALSE) |>
+  arrange(medical_specialty)
+
+
 
 ```
 
@@ -266,6 +357,16 @@ sentences_data |>
 Uncomment and complete the code below (replace each `___` with the correct column name):
 
 ```{r q6}
+
+sentences_data |>
+  group_by(medical_specialty) |>
+  summarise(unique_sentences = n_distinct(sentence))
+
+
+
+
+
+
 
 ```
 
@@ -294,8 +395,15 @@ word_sample |>
 
 **Q7 (1 mark):**  Does lemmatising or stemming result in fewer unique words?
 
-```{r stemming_v_lemmatising}
+Stemming resulted in the fewest unique words.
 
+```{r stemming_v_lemmatising}
+word_sample |>
+  summarise(
+    unique_original = n_distinct(word),
+    unique_stems = n_distinct(stem),
+    unique_lemmas = n_distinct(lemma)
+  )
 ```
 
 
@@ -303,6 +411,21 @@ word_sample |>
 lemmatizer is likely to perform poorly on medical transcription text. Give at
 least two examples of medical terms that would likely be handled incorrectly
 and describe what goes wrong.
+
+
+it performed poorly maybe because there are so many abbreviations such as MRI, CABG.
+
+some words like metastases might not linked to meatstasis and laparoscopic may not be treated as medically meaningful base concepts.
+
+
+
+
+
+
+
+
+
+
 
 ### Applying lemmatisation to the full dataset
 
@@ -364,7 +487,7 @@ it, then briefly explain its clinical context.
 
 ```{r q9}
 filtered_data |>
-  filter(str_detect(transcription, "your_term_here")) |>
+  filter(str_detect(transcription, "ligament ")) |>
   slice(1) |>
   pull(transcription) |>
   str_trunc(600)
@@ -412,6 +535,9 @@ ggplot(specialty_props |> filter(proportion > 0, Orthopedic > 0),
 between Orthopedic and Neurology compared with Orthopedic and Radiology? Is
 this what you would expect given the clinical roles of each specialty? Justify
 your answer in 2-4 sentences.
+
+
+Orthopedic and Radiology is more similar. this makes sense because radiology reports describe injuries, anatomy something like that. it has overlaps with Orthopedic. 
 
 ---
 
@@ -504,6 +630,18 @@ Which topic do you think corresponds most closely to which specialty, and why?
 Does the vocabulary in each topic match your expectations from the TF-IDF
 results in Section 6?
 
+Topic 1: Radiology, because it has ct, artery, carotid, mass, tumor, lesion
+topic 2: spine, because it has disc, cervical, spine, cord, lumbar, root
+topic 3: musculoskeletal because it has tendon, knee, joint, fracture, foot, ligament, tear
+
+basically, these topics match with the TF-IDF results.Radiology has imaging terms, Orthopedic has joint/injury terms, and Neurology has spine and nervous-system terms.
+
+
+
+
+
+
+
 ### Document–topic distributions (γ) by specialty
 
 The γ matrix tells us how much each document (i.e., transcript in this case) draws from each topic. We join it
@@ -540,22 +678,35 @@ lda_gamma_specialty |>
 one topic has a noticeably higher mean γ than the others for that specialty)?
 Does this align with the clinical label you assigned to that topic in Q11?
 
+Neurology is highest. This aligns partly with Q11 because topic 1 also has some imaging terms. 
+
+
 (b) Uncomment and complete the code below to compute, for each specialty, the single topic
 with the highest mean γ. Replace each `___` with the correct column name or
 expression.
 
 ```{r q12b}
-#lda_gamma_specialty |>
-#  group_by(___, ___) |>
-#  summarise(mean_gamma = mean(gamma), .groups = "drop") |>
-#  group_by(___) |>
-#  slice_max(___, n = 1)
+lda_gamma_specialty |>
+  group_by(medical_specialty, topic) |>
+  summarise(mean_gamma = mean(gamma), .groups = "drop") |>
+  group_by(medical_specialty) |>
+  slice_max(mean_gamma, n = 1)
 ```
 
 (c) Sun et al. (2024) ran LDA on social work notes *without knowing in advance*
 what topics would emerge. How does their situation differ from this exercise,
 where we set `k = 3` to match three known specialties? What does this suggest
 about how to choose the number of topics *k* in a real exploratory analysis?
+
+
+In this exercise, k=3 to match the three specialties. but in a real exploratory analysis, k should be selected by comparing different values and choosing the most interpretable and meaningful solution
+
+
+
+
+
+
+
 
 ---
 
@@ -606,12 +757,24 @@ the following prompt:
 (a) What specialty did the LLM predict, and was it correct? Does it match the
 topic with the highest γ from the LDA model above?
 
+it predicts orthopedic. it is correct. it matches the lda assignment of topic 3, with the highest γ of 0.9997
+
+
+
+
+
+
 (b) What specific features of the text did the LLM cite to justify its
 classification?
+
+specific features included hammertoe, degenerative joint disease, metatarsophalangeal joint, bunionectomy, arthrodesis, and external rod fixation
+
 
 (c) Compare LLM's explanation-based classification with LDA's unsupervised
 topic assignment. Which approach would you prefer for classifying a large batch
 of new clinical notes, and why? 
+
+I prefer the LLM because it can interpret context and explain its decisions, although LDA may be faster and cheaper for very large datasets.
 
 ---
 
@@ -623,10 +786,22 @@ SDoH-related topics they identified and state the name of the metric they used
 to evaluate topic quality (hint: it measures the coherence of the top words
 within a topic).
 
+Insurance/Income and Abuse history/Social support
+
+the metric is topic coherence score
+
+
+
 **Q15 (1 mark):** Chung et al. (2024) tested GPT-4 Turbo on both
 classification and numerical prediction tasks. Name one task where the LLM
 performed well (give the F1 score) and one where it failed to beat a simple
 baseline (give the MAE and the baseline value for comparison).
+
+LLM performed well: hospital mortality 
+F1 score: 0.86
+failed: PACU Phase 1 duration
+MAE: 49 minutes
+baseline MAE: 36 minutes.
 
 ---
 
